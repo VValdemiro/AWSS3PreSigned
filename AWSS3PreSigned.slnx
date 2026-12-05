@@ -1,0 +1,8 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/AWSS3PreSigned.ExternalLogic/AWSS3PreSigned.ExternalLogic.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/AWSS3PreSigned.Tests/AWSS3PreSigned.Tests.csproj" />
+  </Folder>
+</Solution>
