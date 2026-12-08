@@ -396,17 +396,13 @@ Write-Host "Pacote: $ZipPath ($sizeMB MB)"
 1. ODC Portal → External Logic → Upload → `AWSS3PreSigned.zip`.
 2. Confirmar que o ODC detecta `IS3PreSignedService`.
 3. Confirmar `GetObjectPreSignedUrl` e `PutObjectPreSignedUrl` com parâmetros correctos.
-4. **Confirmar que o ícone da biblioteca aparece** — ícone PNG 128×128 laranja S3.
+4. **Confirmar que o ícone da biblioteca aparece** — ícone PNG 128×128.
 5. Publicar.
 
-**Structures = 0 — comportamento esperado e intencional.**  
-As acções retornam resultados via parâmetros `out` individuais (`presignedUrl`, `expiresAt`, `errorMessage`).
-Os types internos `PresignedUrlResult` e `ValidationResult` não são expostos na interface ODC.
-Structures só devem existir para tipos compostos expostos como parâmetros de acções.
+**Estado:** Acções detectadas ✅ · Ícone — aguarda reimportação do ZIP actualizado ⏳
 
-**Estado (primeira importação):** Acções detectadas ✅ · Ícone — aguarda reimportação do ZIP com recurso embebido ⏳
-
-**Concluído quando:** Upload aceite + ícone visível confirmado pelo utilizador + acções visíveis no ODC Studio.
+**Structures = 0 — comportamento esperado e intencional.**
+As acções retornam resultados via parâmetros `out` individuais. Os types internos não são expostos.
 
 ---
 
@@ -470,3 +466,60 @@ TASK-01 → TASK-02
 | CA-10 | .zip aceite no ODC Portal | TASK-15 |
 | CA-11 | Acções visíveis no ODC Studio | TASK-15 |
 | CA-12 | Região respeitada | TASK-16 |
+
+---
+
+## Hotfix — GET Presigned URL SignedHeaders Bug
+
+### Contexto
+
+Durante testes de integração reais com AWS S3, foi identificado que alguns URLs GET continham `X-Amz-SignedHeaders=content-type;host`. Um browser que abre o URL directamente não envia o header `Content-Type`, fazendo com que o S3 calcule uma assinatura diferente e retorne HTTP 403 SignatureDoesNotMatch.
+
+### Root cause (confirmado experimentalmente)
+
+O AWS SDK for .NET V4 inclui `content-type` em `X-Amz-SignedHeaders` quando `GetPreSignedUrlRequest.ContentType` é definido como qualquer valor **não nulo**, incluindo string vazia `""`. O ODC pode passar strings vazias para parâmetros `Text` não preenchidos.
+
+| `ContentType` no request | `X-Amz-SignedHeaders` resultante |
+|--------------------------|----------------------------------|
+| `null` (SDK default) | `host` ✅ |
+| `""` (string vazia) | `content-type;host` ❌ **BUG** |
+| `"image/jpeg"` | `content-type;host` ✅ (correcto para PUT) |
+
+### Correcção aplicada
+
+**Ficheiro alterado:** `src/AWSS3PreSigned.ExternalLogic/PresignedUrlGenerator.cs`
+
+- `GenerateGetUrl`: `ContentType` explicitamente nunca atribuído no `GetPreSignedUrlRequest` (mantém `null`). Adicionada invariante em runtime que lança `InvalidOperationException` se `ContentType != null` antes de chamar o SDK — protege contra regressões futuras.
+- `GeneratePutUrl`: sem alteração — `ContentType` obrigatório e correctamente incluído na assinatura.
+- Nenhuma alteração à interface pública ODC.
+- Nenhuma alteração aos parâmetros das acções.
+
+### Testes adicionados
+
+**Novo ficheiro:** `tests/AWSS3PreSigned.Tests/SignedHeadersTests.cs` (19 testes novos)
+
+Usando o SDK real com credenciais STS fictícias estruturalmente válidas (sem rede):
+- GET `X-Amz-SignedHeaders` é exactamente `host`
+- GET não contém `content-type` nos SignedHeaders
+- GET contém `X-Amz-Security-Token` (STS)
+- GET contém todos os parâmetros SigV4 obrigatórios
+- PUT `X-Amz-SignedHeaders` é exactamente `content-type;host`
+- PUT contém `X-Amz-Security-Token` (STS)
+- PUT ContentType nulo/vazio/whitespace → rejeitado pelo InputValidator antes do SDK
+- Chaves com espaços, Unicode, `+`, `()`, `&=` → SDK gera URL válido (encoding correcto)
+
+### Resultado dos testes unitários
+
+**82/82 testes passam.** (63 anteriores + 19 novos)
+
+### Estado da validação
+
+| Verificação | Método | Estado |
+|-------------|--------|--------|
+| GET `X-Amz-SignedHeaders=host` | Teste unitário com SDK real | ✅ Verificado |
+| PUT `X-Amz-SignedHeaders=content-type;host` | Teste unitário com SDK real | ✅ Verificado |
+| GET browser directo sem HTTP 403 | Teste de integração AWS real | ⏳ Aguarda re-teste com novo ZIP |
+| PUT com Content-Type correcto → HTTP 200 | Teste de integração AWS real | ⏳ Aguarda re-teste |
+| PUT com Content-Type diferente → HTTP 403 | Teste de integração AWS real | ⏳ Aguarda re-teste |
+
+**Nota:** Os testes unitários confirmam o comportamento do SDK. A confirmação definitiva de que o browser-GET funciona sem HTTP 403 requer re-teste com o novo ZIP no ambiente AWS real.

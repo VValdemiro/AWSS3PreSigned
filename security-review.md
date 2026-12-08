@@ -201,6 +201,8 @@ O `ExternalId` previne o [confused deputy problem](https://docs.aws.amazon.com/I
 - [ ] CA-08: `ErrorMessage` não contém `AccessKeyId`/`SecretAccessKey`/`SessionToken` em nenhum cenário.
 - [ ] CA-09: `LogWarning` emitido com STS credentials (sem valores das credenciais na mensagem).
 - [ ] CA-03: PUT com `ContentType` diferente do assinado → HTTP 403 no S3 real.
+- [ ] **[HOTFIX]** GET URL com `X-Amz-SignedHeaders=host` (não `content-type;host`) — verificado por `SignedHeadersTests`.
+- [ ] **[HOTFIX]** PUT URL com `X-Amz-SignedHeaders=content-type;host` — verificado por `SignedHeadersTests`.
 
 ---
 
